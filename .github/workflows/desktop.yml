@@ -1,0 +1,86 @@
+name: Desktop installers
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kaoyan-desktop-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Rust targets
+        shell: bash
+        run: |
+          rustup default stable
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          fi
+      - name: Test database and build from locked sources
+        run: |
+          npm install --prefix .desktop-tools --ignore-scripts --no-audit --no-fund @tauri-apps/cli@2.13.1
+          node src-tauri/run-build.mjs .desktop-tools/node_modules/@tauri-apps/cli/tauri.js
+      - name: Verify Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe')
+          if ($files.Count -ne 1 -or $files[0].Length -lt 500000) { throw 'Missing NSIS installer' }
+          New-Item -ItemType Directory dist
+          Copy-Item $files[0].FullName dist/Kaoyan-Desk-Windows-x64-Setup.exe
+          $result = Start-Process -FilePath "$PWD/dist/Kaoyan-Desk-Windows-x64-Setup.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Installer failed: $($result.ExitCode)" }
+      - name: Verify Universal app and create DMG
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir dist image
+          cp -R 'src-tauri/target/universal-apple-darwin/release/bundle/macos/Kaoyan Desk.app' image/
+          app='image/Kaoyan Desk.app'
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/kaoyan-desk"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --strict --deep "$app"
+          ln -s /Applications image/Applications
+          hdiutil create -volname 'Kaoyan Desk' -srcfolder image -format UDZO dist/Kaoyan-Desk-macOS-Universal.dmg
+          hdiutil verify dist/Kaoyan-Desk-macOS-Universal.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ runner.os }}
+          path: dist/*
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: installer-*
+          merge-multiple: true
+      - name: Publish both verified installers together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum Kaoyan-Desk-Windows-x64-Setup.exe Kaoyan-Desk-macOS-Universal.dmg > SHA256SUMS.txt
+          gh release create v1.0.0 --target "$GITHUB_SHA" --title "考研工作台 v1.0.0 · Windows 与 macOS" --notes-file ../src-tauri/RELEASE.md Kaoyan-Desk-Windows-x64-Setup.exe Kaoyan-Desk-macOS-Universal.dmg SHA256SUMS.txt
