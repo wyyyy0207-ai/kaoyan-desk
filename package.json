@@ -1,0 +1,13 @@
+{
+  "name": "kaoyan-desk",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": { "build": "node scripts/build.mjs" },
+  "dependencies": {
+    "@cloudbase/js-sdk": "2.32.0",
+    "html2canvas": "1.4.1",
+    "jspdf": "2.5.1"
+  },
+  "devDependencies": { "esbuild": "0.25.12" }
+}
