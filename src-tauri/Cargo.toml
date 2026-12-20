@@ -1,0 +1,26 @@
+[package]
+name = "kaoyan-desk"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+authors = ["Kaoyan Desk contributors"]
+build = "build.rs"
+
+[[bin]]
+name = "kaoyan-desk"
+path = "main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+rfd = "0.15"
+base64 = "0.22"
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+strip = true
